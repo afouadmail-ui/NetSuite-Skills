@@ -1,0 +1,7 @@
+# never commit keys, certificates or CSRs
+*.pem
+*.key
+*.csr
+*.cnf
+*_base64.txt
+*_fields.txt
