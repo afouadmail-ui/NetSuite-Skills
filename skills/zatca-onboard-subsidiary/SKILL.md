@@ -60,10 +60,13 @@ FROM subsidiary s WHERE s.id = <N>
 ```
 ```sql
 SELECT id, custrecord_ksa_subsidiary, custrecord_ksa_stage, isinactive,
-       custrecord_ksa_compliance_serial_number, custrecord_ksa_production_serial_number
+       custrecord_ksa_compliance_serial_number, custrecord_ksa_production_serial_number,
+       custrecord_ksa_production_issuer_name
 FROM customrecord_ksa_einvoicing_config ORDER BY id DESC
 ```
-(Some accounts reject extra columns such as `created` or a subquery on this record - keep the query simple. The two serial numbers are not secret; they show how far the one-time configuration form got.)
+(Some accounts reject extra columns such as `created` or a subquery on this record - keep the query simple. The serial numbers and issuer are not secret; they show how far the one-time configuration form got.)
+
+A production serial counts as **valid** only if it differs from the compliance serial **and** the production issuer is not `CN = eInvoicing` (that is the compliance CA; a production certificate comes from ZATCA's production CA, e.g. `... CN = PRZEINVOICESCA<n>-CA`). Otherwise the production fields hold the compliance values - typically pasted twice.
 
 Check the subsidiary: `country` = `SA`, not inactive, and `federalidnumber` is 15 digits starting and ending with 3. If `name` and `legalname` differ, show both to the user in step 2 - the CSR must carry the name on the VAT registration, which may be either.
 
@@ -73,7 +76,8 @@ Then decide from the config records for that subsidiary:
 | What you find | What to do |
 |---|---|
 | none, or only inactive ones | new onboarding - go on to step 2 |
-| an active record at `PCSID` **with** a production serial number | already onboarded - stop and tell the user (renewal is a different job) |
+| an active record at `PCSID` **with** a valid production serial number | already onboarded - stop and tell the user (renewal is a different job) |
+| an active record at `PCSID` whose production fields hold the **compliance values** (same serial, or issuer `CN = eInvoicing`) | not finished, even though the stage says PCSID. Tell the user plainly and suggest they check whether that subsidiary's invoices are actually cleared by ZATCA (e.g. generate one e-document). If the user wants to fix it and still has that run's `*_privateKey.pem`, resume at **step 5**; if not, the user must deactivate that record in NetSuite before you start again at step 2 |
 | an active record at `PCSID` **without** a production serial number | half-way: the compliance values were saved and NetSuite received the production certificate, but its four values were never pasted. Ask whether the user still has that run's `*_privateKey.pem`; if yes, resume at **step 5** with it; if not, the user must deactivate that record in NetSuite before you start again at step 2 |
 | an active record at `ComplianceCheck` | onboarding was started (CSR + OTP done, compliance values not saved yet): ask whether the user still has that run's `*_privateKey.pem`. If yes, resume at **step 4** with it; if not, the user must deactivate that record in NetSuite before you start again at step 2 |
 | more than one active record | stop and ask the user which one is current - the bundle expects one |
@@ -107,4 +111,4 @@ powershell -ExecutionPolicy Bypass -File <skill folder>\scripts\zatca_cert_field
 After Save, run the status query: the stage becomes `PCSID` and the compliance serial and issuer equal what you gave in step 4 (if not, the step-4 values were not saved - stop). NetSuite now holds the production certificate in the Production Binary Security Token field. Same as step 4 with the production certificate, `-Label Production` and `<name>_production_cert.pem`. The production issuer looks like `DC = local, DC = gov, DC = extgazt, CN = PRZEINVOICESCA<n>-CA` - the CA number varies between certificates, always take it from the certificate. The serial is ~38 hex characters.
 
 ### 6. Confirm
-Run the status query again: stage `PCSID`, simulation unticked (`F`), active, and the **production serial number and issuer name** equal what you gave. SuiteQL cannot show the public key and signature: if the record-read tool can limit fields, read only `custrecord_ksa_prod_pub_key` and `custrecord_ksa_signature_pbst` and compare; otherwise ask the user to confirm those two fields show the values you gave. Then tell the user what is still unproven: **one real invoice** for that subsidiary should be sent and accepted by ZATCA. Remind them the local `*_privateKey.pem` is the signing key (NetSuite keeps its own copy) - store it privately or delete it per policy.
+Run the status query again: stage `PCSID`, simulation unticked (`F`), active, and the **production serial number and issuer name** equal what you gave - and differ from the compliance ones. SuiteQL cannot show the public key and signature: if the record-read tool can limit fields, read only `custrecord_ksa_prod_pub_key` and `custrecord_ksa_signature_pbst` and compare; otherwise ask the user to confirm those two fields show the values you gave. Then tell the user what is still unproven: **one real invoice** for that subsidiary should be sent and accepted by ZATCA. Remind them the local `*_privateKey.pem` is the signing key (NetSuite keeps its own copy) - store it privately or delete it per policy.
