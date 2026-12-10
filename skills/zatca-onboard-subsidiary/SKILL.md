@@ -21,7 +21,12 @@ NetSuite's Saudi e-invoicing bundle makes the ZATCA calls. Your part is the key 
 
 This skill reads NetSuite **only through the NetSuite AI connector (MCP server)**, and only with its SuiteQL tool `ns_runCustomSuiteQL`.
 
-- **Find it first.** Before step 1, look for the connector's tools (e.g. search your tools for `netsuite` / `suiteql`). If `ns_runCustomSuiteQL` is not available, **stop**: tell the user this skill needs the NetSuite AI connector, ask them to connect it (with a role that can run SuiteQL on subsidiaries and on `customrecord_ksa_einvoicing_config`) and start again. Do not read NetSuite any other way - no automation tools, scripts, REST calls, Postman/curl, or values copied from the NetSuite UI.
+- **Find it first.** Before step 1, look for the connector's tools (e.g. search your tools for `netsuite` / `suiteql`). The full tool name usually carries a server prefix that differs between setups (e.g. `mcp__<server>__ns_runCustomSuiteQL`); match on `ns_runCustomSuiteQL`. If it is not available, **stop** - this applies to every question in this skill, including "what state is subsidiary N in". Tell the user which case it is, if you can tell:
+  - **not installed** - they need to add the NetSuite AI connector to their Claude setup first;
+  - **installed but not connected / not enabled for this session** - they need to connect or enable it (in Claude Code: the connectors list, e.g. the `+` menu or `/mcp`) and sign in;
+  - in both cases with a NetSuite role that can run SuiteQL on subsidiaries and on `customrecord_ksa_einvoicing_config`; then start again.
+  Do not read NetSuite any other way - no automation tools, scripts, REST calls, Postman/curl, or values copied from the NetSuite UI.
+- **Read fresh, every run.** Base every decision on queries you ran through the connector in this run. Never reuse NetSuite values from earlier runs, notes, files or other sessions - they may be stale or may have been read another way.
 - **Every query names its columns.** Use the queries in this skill. Never `SELECT *` on the config record, and never the connector's record-get tool on it: both can return the private key.
 - **Only read.** Never call the connector's create / update / delete tools.
 
@@ -49,10 +54,11 @@ SELECT s.id, s.name, s.legalname, s.federalidnumber, s.country, s.isinactive,
 FROM subsidiary s WHERE s.id = <N>
 ```
 ```sql
-SELECT id, custrecord_ksa_subsidiary, custrecord_ksa_stage, isinactive
+SELECT id, custrecord_ksa_subsidiary, custrecord_ksa_stage, isinactive,
+       custrecord_ksa_compliance_serial_number, custrecord_ksa_production_serial_number
 FROM customrecord_ksa_einvoicing_config ORDER BY id DESC
 ```
-(Some accounts reject extra columns such as `created` or a subquery on this record - keep the query simple.)
+(Some accounts reject extra columns such as `created` or a subquery on this record - keep the query simple. The two serial numbers are not secret; they show how far the one-time configuration form got.)
 
 Check the subsidiary: `country` = `SA`, not inactive, and `federalidnumber` is 15 digits starting and ending with 3. If `name` and `legalname` differ, show both to the user in step 2 - the CSR must carry the name on the VAT registration, which may be either.
 
@@ -62,8 +68,9 @@ Then decide from the config records for that subsidiary:
 | What you find | What to do |
 |---|---|
 | none, or only inactive ones | new onboarding - go on to step 2 |
-| an active record at `PCSID` | already onboarded - stop and tell the user (renewal is a different job) |
-| an active record at `ComplianceCheck` | onboarding was started: ask whether the user still has that run's `*_privateKey.pem`. If yes, resume at step 4 with it; if not, the user must deactivate that record in NetSuite before you start again at step 2 |
+| an active record at `PCSID` **with** a production serial number | already onboarded - stop and tell the user (renewal is a different job) |
+| an active record at `PCSID` **without** a production serial number | half-way: the compliance values were saved and NetSuite received the production certificate, but its four values were never pasted. Ask whether the user still has that run's `*_privateKey.pem`; if yes, resume at **step 5** with it; if not, the user must deactivate that record in NetSuite before you start again at step 2 |
+| an active record at `ComplianceCheck` | onboarding was started (CSR + OTP done, compliance values not saved yet): ask whether the user still has that run's `*_privateKey.pem`. If yes, resume at **step 4** with it; if not, the user must deactivate that record in NetSuite before you start again at step 2 |
 | more than one active record | stop and ask the user which one is current - the bundle expects one |
 
 ### 2. Agree the CSR fields with the user (one short table, then wait for a yes)
