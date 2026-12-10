@@ -46,7 +46,7 @@ powershell -ExecutionPolicy Bypass -File skills\zatca-onboard-subsidiary\scripts
 
 - **`-extensions v3_req` on `openssl req`** replaces the request extensions: the ZATCA template and the subjectAltName (VAT number, serial, address) disappear and ZATCA rejects the CSR.
 - Wrong curve: ZATCA needs **secp256k1**, not prime256v1.
-- Copying certificates from the NetSuite page by clipboard is unreliable - the skill reads them with SuiteQL through the NetSuite AI connector.
+- SuiteQL cannot read the configuration record's long fields (certificates, public keys, signatures). The skill gets each certificate through the connector's record-read tool when it can limit the fields returned, otherwise the user copies the Binary Security Token field; the script accepts it in any pasted form (PEM, broken line breaks, base64, ZATCA token) and the private-key check proves it is complete.
 - The config record stores the private key: every query names its columns and leaves that field out.
 - The production issuer CA number (`PRZEINVOICESCA<n>-CA`) differs between certificates - take it from the certificate.
 

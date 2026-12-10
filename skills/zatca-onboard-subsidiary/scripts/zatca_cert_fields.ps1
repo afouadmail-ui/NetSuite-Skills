@@ -24,6 +24,24 @@ if (-not $OpenSsl) { $c = Get-Command openssl -ErrorAction SilentlyContinue; $Op
 if (-not (Test-Path $OpenSsl)) { throw "OpenSSL not found at $OpenSsl - install Git for Windows or OpenSSL, or pass -OpenSsl" }
 if (-not (Test-Path $CertFile) -or (Get-Item $CertFile).Length -lt 100) { throw "$CertFile is missing or empty" }
 
+# Accept the certificate however it was copied: a PEM, a PEM whose line breaks were lost or escaped (\r\n),
+# bare base64 of the certificate, or ZATCA's binarySecurityToken (base64 of the base64 certificate).
+# It is rebuilt as a clean PEM next to the input (<file>.normalized.pem) and read from there.
+$raw = (Get-Content $CertFile -Raw) -replace '\\r|\\n', ' ' -replace '-----(BEGIN|END) CERTIFICATE-----', '' -replace '\s', ''
+$der = $null
+try {
+  $b = [Convert]::FromBase64String($raw)
+  if ($b[0] -eq 0x30) { $der = $b }
+  else {
+    $inner = ([Text.Encoding]::ASCII.GetString($b)) -replace '-----(BEGIN|END) CERTIFICATE-----', '' -replace '\s', ''
+    $b2 = [Convert]::FromBase64String($inner); if ($b2[0] -eq 0x30) { $der = $b2 }
+  }
+} catch { }
+if (-not $der) { throw "$CertFile does not hold a certificate (expected PEM or base64 text) - copy the whole field again" }
+$b64 = [Convert]::ToBase64String($der)
+$CertFile = "$CertFile.normalized.pem"
+Set-Content -Path $CertFile -Encoding ascii -Value ("-----BEGIN CERTIFICATE-----`r`n" + (($b64 -split '(.{64})' | Where-Object { $_ }) -join "`r`n") + "`r`n-----END CERTIFICATE-----")
+
 $serial = ((& $OpenSsl x509 -in $CertFile -noout -serial) -replace '^serial=', '').Trim().ToUpper()
 if ($LASTEXITCODE) { throw 'not a readable certificate' }
 $issuer = ((& $OpenSsl x509 -in $CertFile -noout -issuer -nameopt oneline) -replace '^issuer=', '').Trim()
